@@ -671,7 +671,9 @@ function dueAccounts(options = {}) {
     const monthStart = `${onDate.slice(0,7)}-01`;
     customers = customers.filter((c) => store.transactions.some((t) => t.code === c.code && t.type === 'Collection' && t.date >= monthStart && t.date <= onDate));
   }
-  if (options.sort === 'Customer name') customers.sort((a,b) => a.name.localeCompare(b.name));
+  if (mode === 'villagewise') customers.sort((a,b) => (a.village||'').localeCompare(b.village||'') || a.name.localeCompare(b.name));
+  else if (options.sort === 'Installments') customers.sort((a,b) => overdueCount(b)-overdueCount(a) || a.code.localeCompare(b.code));
+  else if (options.sort === 'Customer name') customers.sort((a,b) => a.name.localeCompare(b.name));
   else if (options.sort === 'Village') customers.sort((a,b) => a.village.localeCompare(b.village) || a.name.localeCompare(b.name));
   else if (options.sort === 'Due date') customers.sort((a,b) => (a.nextDue||'').localeCompare(b.nextDue||''));
   else if (mode === 'addresswise' || mode === 'mandalam' || options.addresswise) customers.sort((a,b) => (a.mandal||a.village).localeCompare(b.mandal||b.village) || a.village.localeCompare(b.village));
@@ -737,12 +739,20 @@ function dueReportMatrix(options = {}) {
   });
   return [DUE_REPORT_COLUMNS, ...rows];
 }
+function dueAbstractMatrix(options = {}) {
+  const groups = new Map();
+  dueAccounts(options).forEach(customer => {
+    const zone = customer.zone || customer.village || 'Unassigned';
+    const group = groups.get(zone) || { count: 0, amount: 0 };
+    group.count++; group.amount += dueAmount(customer); groups.set(zone,group);
+  });
+  return [['Zone / Village','Accounts','Amount due'], ...[...groups].map(([zone,group])=>[zone,group.count,group.amount])];
+}
 function dueRows(options = {}) {
   const customers = dueAccounts(options); const onDate = options.onDate || isoDate(); const mode = options.mode || 'all';
   if (!customers.length) return '<tr><td colspan="9"><div class="empty-state">No accounts match these due list filters.</div></td></tr>';
   if (mode === 'abstract') {
-    const groups = new Map(); customers.forEach((c) => { const branch = c.zone || c.village || 'Unassigned'; const group = groups.get(branch) || { count: 0, amount: 0 }; group.count += 1; group.amount += mode === 'dp' ? Number(c.dpDue)||0 : dueAmount(c); groups.set(branch, group); });
-    return [...groups.entries()].map(([branch, group]) => `<tr data-record><td>${esc(branch)}</td><td colspan="4">${group.count} accounts</td><td>—</td><td>${money(group.amount)}</td><td>Abstract</td><td>—</td></tr>`).join('');
+    return dueAbstractMatrix(options).slice(1).map(([zone,count,amount]) => `<tr data-record><td>${esc(zone)}</td><td colspan="4">${count} accounts</td><td>—</td><td>${money(amount)}</td><td>Abstract</td><td>—</td></tr>`).join('');
   }
   return customers.map((c) => { const count = c.nextDue && c.nextDue < onDate ? Math.floor((new Date(`${onDate}T00:00:00`) - new Date(`${c.nextDue}T00:00:00`)) / (30 * 86400000)) + 1 : 1; const amount = mode === 'dp' ? Number(c.dpDue) || 0 : dueAmount(c); return `<tr data-record><td>${initialsCell(c.name,c.phone)}</td><td><strong>${esc(c.code)}</strong></td><td>${esc(c.partyType || 'HP')}</td><td>${esc(c.village)}${c.mandal ? `<small class="table-secondary">${esc(c.mandal)}</small>` : ''}</td><td>${shortDate(c.nextDue)}</td><td>${count}</td><td>${money(c.emi)}</td><td>${money(amount)}</td><td>${c.status === 'Seized' ? statusPill('Seized') : c.nextDue < onDate ? '<span class="status-pill due">Time over</span>' : '<span class="status-pill active">Upcoming</span>'}</td></tr>`; }).join('');
 }
@@ -757,7 +767,7 @@ function duePage() {
       <div class="field"><label for="due-from-account">From HP account</label><select id="due-from-account" data-refresh><option value="">First account</option>${accountOptions}</select></div>
       <div class="field"><label for="due-to-account">To HP account</label><select id="due-to-account" data-refresh><option value="">Last account</option>${accountOptions}</select></div>
       <div class="field"><label for="due-date">Reporting date</label><input id="due-date" type="date" value="${isoDate()}" data-refresh /></div>
-      <div class="field"><label for="due-sort">Sorting order</label><select id="due-sort" data-refresh><option>HP code</option><option>Customer name</option><option>Village</option><option>Due date</option></select></div>
+      <div class="field"><label for="due-sort">Sorting order</label><select id="due-sort" data-refresh><option>HP code</option><option>Customer name</option><option>Village</option><option>Due date</option><option>Installments</option></select></div>
       <div class="field"><label for="due-installments">No. of installments due</label><select id="due-installments" data-refresh><option>All</option>${Array.from({length:24},(_,index)=>`<option>${index+1}</option>`).join('')}</select></div>
       <div class="field"><label for="due-main-zone">Main zone to print</label><select id="due-main-zone" data-refresh><option>All</option>${zoneOptions}</select></div>
       <div class="field"><label for="due-sub-zone">Sub zone to print</label><select id="due-sub-zone" data-refresh><option>All</option>${subZoneOptions}</select></div>
@@ -771,8 +781,31 @@ function duePage() {
       <div class="field"><label for="include-seized">Include seized vehicles?</label><select id="include-seized" data-refresh><option value="yes" selected>Yes</option><option value="no">No</option></select></div>
       <div class="field due-filter-button"><label>&nbsp;</label><button class="btn btn-primary" type="button" data-action="filter-due">Generate due list</button></div>
     </div>
-    <div class="due-toggle-row"><label><input id="seizing-only" type="checkbox" data-refresh /> Seizing</label><label><input id="monthly-collection" type="checkbox" data-refresh /> Monthly collection</label><label><input id="addresswise" type="checkbox" data-refresh /> Addresswise</label><label><input id="advance-payment" type="checkbox" data-refresh /> Advance payment</label><button class="text-button" type="button" data-action="clear-village">Clear village filter</button></div></section>
-    <section class="panel due-actions"><button class="btn btn-primary" type="button" data-action="generate-demand">Generate HP demand and collection</button><button class="btn" type="button" data-action="print-due">Print HP demand and collection</button><button class="btn" type="button" data-action="print-due">Print demand details</button><button class="btn" type="button" data-action="print-due">Print due list</button><button class="btn" type="button" data-action="due-view" data-view="dp">DP due list</button><button class="btn" type="button" data-action="due-view" data-view="not-paid">Not paid</button><button class="btn" type="button" data-action="due-view" data-view="abstract">Print abstract</button><button class="btn" type="button" data-action="due-view" data-view="time-over">Time over</button><button class="btn" type="button" data-action="due-view" data-view="mandalam">Due list Mandalam</button><button class="btn" type="button" data-action="navigate:home">Close</button></section>
+    <div class="due-toggle-row" role="group" aria-label="Due list options">
+      <button class="btn" type="button" data-action="clear-due-options" aria-pressed="true">All</button>
+      <button class="btn" id="seizing-only" type="button" data-action="toggle-due-filter" aria-pressed="false">Seizing</button>
+      <button class="btn" id="monthly-collection" type="button" data-action="toggle-due-filter" aria-pressed="false">Monthly Collection</button>
+      <button class="btn" id="addresswise" type="button" data-action="toggle-due-filter" aria-pressed="false">Addresslist</button>
+      <button class="btn" id="advance-payment" type="button" data-action="toggle-due-filter" aria-pressed="false">Advance Payment</button>
+      <button class="btn" type="button" data-action="due-view" data-view="villagewise">Due list Villagewise</button>
+      <button class="text-button" type="button" data-action="clear-village">Clear village filter</button>
+    </div></section>
+    <section class="panel due-actions" aria-label="Due list reports">
+      <div class="due-action-group" role="group" aria-label="Demand and collection reports">
+        <button class="btn btn-primary" type="button" data-action="generate-demand">Generate HP Demand and Collection</button>
+        <button class="btn" type="button" data-action="print-due">Print HP Demand and Collection</button>
+        <button class="btn" type="button" data-action="print-due">Print Demand details</button>
+        <button class="btn" type="button" data-action="navigate:home">Close</button>
+      </div>
+      <div class="due-action-group" role="group" aria-label="Due list report views">
+        <button class="btn" type="button" data-action="print-due">Print Due list</button>
+        <button class="btn" type="button" data-action="due-view" data-view="dp">DP Due List</button>
+        <button class="btn" type="button" data-action="due-view" data-view="not-paid">Not paid</button>
+        <button class="btn" type="button" data-action="due-view" data-view="abstract">Print Abstract</button>
+        <button class="btn" type="button" data-action="due-view" data-view="time-over">Time over</button>
+        <button class="btn" type="button" data-action="due-view" data-view="mandalam">Due list Mandalam</button>
+      </div>
+    </section>
     <div class="notice" id="due-notice">Due amounts are calculated from each account’s next scheduled installment and remaining balance.</div><section class="panel data-panel" id="due-screen-panel"><div class="panel-toolbar"><div><h2 class="panel-title" id="due-title">Accounts due</h2><p class="panel-subtitle" id="due-count">${dueAccounts({includeSeized:true}).length} accounts</p></div><label class="search-box"><input data-filter-table placeholder="Search customer, HP code, village…" /></label></div><div class="table-wrap"><table><thead><tr><th>Customer</th><th>HP code</th><th>Type</th><th>Village / mandal</th><th>Installment date</th><th>Installments due</th><th>EMI</th><th>Amount due</th><th>Collection status</th></tr></thead><tbody id="due-table">${dueRows({includeSeized:true})}</tbody></table></div></section>
     <section id="due-print-report" class="due-print-report" aria-hidden="true"><div class="due-print-heading"><strong>PADMA BHUSHAN AUTO FINANCE</strong><span>Installmentwise</span></div><h1>DUE LIST REPORT AS ON <span id="due-print-date">${esc(isoDate())}</span></h1><p id="due-print-summary"></p><div class="due-print-table-wrap"><table><thead><tr>${DUE_REPORT_COLUMNS.map((column,index) => `<th style="width:${DUE_REPORT_WIDTHS[index]/DUE_REPORT_WIDTHS.reduce((sum,width)=>sum+width,0)*100}%">${esc(column)}</th>`).join('')}</tr></thead><tbody id="due-print-table"></tbody></table></div></section>`;
 }
@@ -1388,8 +1421,10 @@ function renderDueList() {
   const options=getDueFilterOptions();const table=document.querySelector('#due-table');if(!table)return;
   const accounts=dueAccounts(options);table.innerHTML=dueRows(options);
   document.querySelector('#due-count').textContent = `${table.querySelectorAll('tr[data-record]').length} accounts`;
-  const names={all:'Accounts due',dp:'DP due list','not-paid':'Not paid accounts','abstract':'Due list abstract','time-over':'Time over accounts',seizing:'Seizing accounts','monthly-collection':'Monthly collection accounts',addresswise:'Addresswise due list','advance-payment':'Advance payment accounts',mandalam:'Due list by mandalam'};
+  const names={all:'Accounts due',dp:'DP due list','not-paid':'Not paid accounts','abstract':'Due list abstract','time-over':'Time over accounts',seizing:'Seizing accounts','monthly-collection':'Monthly collection accounts',addresswise:'Addresswise due list','advance-payment':'Advance payment accounts',mandalam:'Due list by mandalam',villagewise:'Due list Villagewise'};
   document.querySelector('#due-title').textContent=names[options.mode]||names.all;
+  document.querySelector('[data-action="clear-due-options"]')?.setAttribute('aria-pressed',String(options.mode==='all'&&!options.seizingOnly&&!options.monthlyCollection&&!options.addresswise&&!options.advancePayment));
+  document.querySelectorAll('[data-action="due-view"]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.view===options.mode)));
   document.querySelector('#due-notice').textContent=`${accounts.length} account${accounts.length===1?'':'s'} match the selected filters. Report date: ${shortDate(options.onDate)}.`;
   const reportDate=document.querySelector('#due-print-date');
   const reportSummary=document.querySelector('#due-print-summary');
@@ -1397,9 +1432,12 @@ function renderDueList() {
   if(reportDate)reportDate.textContent=shortDate(options.onDate);
   if(reportSummary)reportSummary.textContent=`${names[options.mode]||names.all} · ${accounts.length} account${accounts.length===1?'':'s'} · Page ${options.pageNo || '1'}`;
   if(printTable){
-    const matrix=dueReportMatrix(options);
+    const abstract=options.mode==='abstract';
+    const matrix=abstract?dueAbstractMatrix(options):dueReportMatrix(options);
+    const header=document.querySelector('#due-print-report thead tr');
+    if(header)header.innerHTML=matrix[0].map((column,index)=>`<th style="width:${abstract?100/3:DUE_REPORT_WIDTHS[index]/DUE_REPORT_WIDTHS.reduce((sum,width)=>sum+width,0)*100}%">${esc(column)}</th>`).join('');
     printTable.innerHTML=matrix.slice(1).map((row)=>`<tr>${row.map((value,index)=>{
-      const printValue=dueReportValue(value,index);
+      const printValue=abstract?(index===2?money(value):String(value)):dueReportValue(value,index);
       return `<td>${esc(printValue)}</td>`;
     }).join('')}</tr>`).join('');
   }
@@ -1412,14 +1450,15 @@ function printDueReport() {
 window.addEventListener('afterprint',()=>document.body.classList.remove('printing-due-report'));
 function getDueFilterOptions() {
   const value=(id)=>document.querySelector(`#${id}`)?.value;
+  const pressed=(id)=>document.querySelector(`#${id}`)?.getAttribute('aria-pressed')==='true';
   return {
     mode:dueViewMode,filter:value('due-status')||'all',branch:value('due-branch')||'All branches',onDate:value('due-date')||isoDate(),
     accountFrom:value('due-from-account')||'',accountTo:value('due-to-account')||'',sort:value('due-sort')||'HP code',
     installments:value('due-installments')||'All',mainZone:value('due-main-zone')||'All',subZone:value('due-sub-zone')||'All',
     printTimeOver:value('due-time-over')||'No',vehicle:value('due-wheels')||'All',minDue:value('due-min-amount')||0,
-    village:value('due-village')||'All villages',includeSeized:value('include-seized')!=='no',seizingOnly:!!document.querySelector('#seizing-only')?.checked,
-    monthlyCollection:!!document.querySelector('#monthly-collection')?.checked,addresswise:!!document.querySelector('#addresswise')?.checked,
-    advancePayment:!!document.querySelector('#advance-payment')?.checked,pageNo:value('due-page-no')||'1'
+    village:value('due-village')||'All villages',includeSeized:value('include-seized')!=='no',seizingOnly:pressed('seizing-only'),
+    monthlyCollection:pressed('monthly-collection'),addresswise:pressed('addresswise'),
+    advancePayment:pressed('advance-payment'),pageNo:value('due-page-no')||'1'
   };
 }
 function renderMonthly(type='all') {
@@ -1512,6 +1551,8 @@ document.addEventListener('click',(event)=>{
   else if(action==='open-ledger')navigate('ledger', actionButton.dataset.code);
   else if(action==='toggle-vehicle'){const c=store.customers.find((x)=>x.code===arg);if(c){c.status=c.status==='Seized'?'Active':'Seized';persist();render();showToast(`${c.code} status updated to ${c.status}.`);}}
   else if(action==='filter-due'){dueViewMode='all';renderDueList();showToast('Due list generated from the selected filters.');}
+  else if(action==='toggle-due-filter'){actionButton.setAttribute('aria-pressed',String(actionButton.getAttribute('aria-pressed')!=='true'));dueViewMode='all';renderDueList();}
+  else if(action==='clear-due-options'){document.querySelectorAll('[data-action="toggle-due-filter"]').forEach(button=>button.setAttribute('aria-pressed','false'));dueViewMode='all';renderDueList();}
   else if(action==='generate-demand'){dueViewMode='all';renderDueList();showToast('HP demand and collection report generated from the selected filters.');}
   else if(action==='due-view'){dueViewMode=actionButton.dataset.view||'all';renderDueList();if(dueViewMode==='abstract')setTimeout(printDueReport,100);}
   else if(action==='clear-village'){const village=document.querySelector('#due-village');if(village)village.value='All villages';renderDueList();}

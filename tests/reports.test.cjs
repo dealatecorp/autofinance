@@ -137,3 +137,26 @@ test('both due PDF buttons retain the complete saved phone number', () => {
   assert.equal(phone2.text,'+91 09876543210');
   assert.equal(phone2.noWrap,true);
 });
+
+test('due page includes every reference action and retains both PDF buttons', () => {
+  const run=app();
+  const html=run('duePage()');
+  for(const label of ['Generate due list','Seizing','Monthly Collection','Addresslist','Advance Payment','Due list Villagewise','Generate HP Demand and Collection','Print HP Demand and Collection','Print Demand details','Print Due list','DP Due List','Not paid','Print Abstract','Time over','Due list Mandalam','Close','Export pdf_1','Export pdf_2']) {
+    assert.ok(html.includes(label),`Missing control: ${label}`);
+  }
+  assert.match(html,/aria-pressed="false"/);
+});
+
+test('villagewise and installment sorting work and abstract keeps grouped totals', () => {
+  const run=app();
+  run(`store.customers=[
+    {code:'HP-1',name:'Customer C',village:'Village C',status:'Active',emi:100,totalPayable:1200,paid:0,nextDue:'2026-11-20'},
+    {code:'HP-2',name:'Customer A',village:'Village A',status:'Active',emi:100,totalPayable:1200,paid:100,nextDue:'2026-10-01'},
+    {code:'HP-3',name:'Customer B',village:'Village C',status:'Active',emi:100,totalPayable:1200,paid:100,nextDue:'2026-11-01'}
+  ];`);
+  assert.deepEqual(Array.from(run("dueAccounts({mode:'villagewise'}).map(customer=>customer.code)")),['HP-2','HP-3','HP-1']);
+  assert.deepEqual(Array.from(run("dueAccounts({sort:'Installments',onDate:'2026-11-27'}).map(customer=>customer.code)")),['HP-2','HP-1','HP-3']);
+  const matrix=run('dueAbstractMatrix()');
+  assert.equal(matrix.length,3);
+  assert.deepEqual(Array.from(matrix.find(row=>row[0]==='Village C')),['Village C',2,200]);
+});
