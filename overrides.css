@@ -942,3 +942,11 @@ body.employee-role:not(.popup-interface-mode) .employee-workspace .workspace-win
 body.employee-role:not(.popup-interface-mode) .employee-workspace .module-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px}
 body.employee-role:not(.popup-interface-mode) .employee-workspace .module-card{min-height:86px}
 @media(max-width:580px){.login-card{padding:23px;border-radius:16px}.login-brand{margin-bottom:24px}.login-heading h1{font-size:24px}.profile-menu{right:-4px}}
+.payment-upi-qr{margin-top:20px;padding-top:16px;border-top:1px solid var(--line);text-align:center}
+.payment-upi-qr[hidden]{display:none}
+.payment-upi-qr h3{margin:0 0 12px}
+.payment-qr-crop{position:relative;width:100%;max-width:270px;aspect-ratio:1;overflow:hidden;margin:0 auto;background:#0c0c0c}
+/* Keep the supplied QR pixels intact; crop the surrounding PhonePe screenshot in the viewport. */
+.payment-qr-crop img{position:absolute;display:block;width:127.777778%;max-width:none;height:auto;left:-11.851852%;top:-78.518519%}
+.payment-upi-qr p{margin:12px 0 0;font-size:12px;line-height:1.5;color:var(--ink)}
+@media print{.payment-upi-qr{display:none!important}}

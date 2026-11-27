@@ -507,7 +507,7 @@ function applicationRows(customers = store.customers) {
       btn('Edit', 'edit-application', 'btn btn-small', code),
       btn('Calculation', 'open-calculation', 'btn btn-small', code),
       btn('Ledger', 'open-ledger', 'btn btn-small', code),
-      btn('Download', 'export-application', 'btn btn-small', `${code} aria-label="Download details for ${esc(c.name)} (${esc(c.code)})"`),
+      btn('↓ Export PDF', 'export-application', 'btn btn-small', `${code} aria-label="Export PDF details for ${esc(c.name)} (${esc(c.code)})"`),
     ].join('');
     return `<tr data-record><td><strong>${esc(c.code)}</strong></td><td>${esc(c.partyType || 'HP')}</td><td>${esc(c.name)}</td><td>${esc(c.father||'—')}</td><td>${esc(c.phone||'—')}</td><td>${esc(c.village||'—')}</td><td>${esc(c.branch||'—')}</td><td>${esc(c.godown||'—')}</td><td>${esc(c.guarantor||'—')}</td><td>${esc(c.vehicle)}<small class="table-secondary">${esc(c.vehicleType || '')}</small></td><td>${esc(c.regNo||'—')}</td><td>${shortDate(c.financeDate||c.created)}</td><td>${money(c.principal)}</td><td>${money(c.emi)} · ${c.months} mo.</td><td>${money(c.downPayment||0)}</td><td>${money(c.dpDue||0)}</td><td>${money(c.paid||0)}</td><td>${shortDate(c.nextDue)}</td><td>${money(Math.max(0,c.totalPayable-c.paid))}</td><td>${statusPill(c.status)}</td><td><div class="application-row-actions">${actions}</div></td></tr>`;
   }).join('');
@@ -517,10 +517,10 @@ function applicationsPage(savedCode) {
   const actions = [
     btn('▧ Calculation', 'navigate:calculation'),
     btn('⎙ Print list', 'print'),
-    btn('↓ Export list', 'export-applications'),
+    btn('↓ Export PDF', 'export-applications'),
     btn('＋ New customer', 'navigate:new-application', savedCode ? 'btn' : 'btn btn-primary'),
   ];
-  if (savedCode) actions.push(btn('Download saved customer', 'export-application', 'btn btn-primary', `data-code="${esc(savedCode)}"`));
+  if (savedCode) actions.push(btn('Export saved customer PDF', 'export-application', 'btn btn-primary', `data-code="${esc(savedCode)}"`));
   return `${heading('Finance applications', 'Create, find, and manage customer finance accounts.', actions.join(''))}
     <section class="metric-grid"><div class="metric-tile"><small>All accounts</small><strong>${store.customers.length}</strong><span>On the books</span></div><div class="metric-tile"><small>Active accounts</small><strong>${store.customers.filter((c) => c.status === 'Active').length}</strong><span>In repayment</span></div><div class="metric-tile"><small>Total receivable</small><strong>${money(totalOutstanding())}</strong><span>Outstanding balance</span></div></section>
     <section class="panel application-filter-panel"><div class="application-filter-grid"><div class="field"><label for="application-search">Customer / account search</label><input id="application-search" data-filter-table placeholder="Name, HP code, mobile, vehicle…" /></div><div class="field"><label for="application-from">From date</label><input id="application-from" type="date" data-app-filter /></div><div class="field"><label for="application-to">To date</label><input id="application-to" type="date" data-app-filter /></div><div class="field"><label for="application-branch">Branch</label><select id="application-branch" data-app-filter><option value="all">All branches</option>${branches.map((branch)=>`<option>${esc(branch)}</option>`).join('')}</select></div><div class="field"><label for="application-vehicle">Vehicle type</label><select id="application-vehicle" data-app-filter><option value="all">All vehicles</option><option>Motorcycle</option><option>Scooter</option><option>Three wheeler</option><option>Car</option><option>Commercial vehicle</option></select></div><div class="field"><label for="application-status">Account status</label><select id="application-status" data-app-filter><option value="all">All statuses</option><option>Active</option><option>Pending</option><option>Closed</option><option>Seized</option></select></div><div class="application-filter-actions"><button class="btn btn-primary" type="button" data-action="filter-applications">Search</button><button class="btn" type="button" data-action="display-all-applications">Display all</button></div></div></section>
@@ -678,11 +678,27 @@ function dueAccounts(options = {}) {
   else customers.sort((a,b) => a.code.localeCompare(b.code));
   return customers;
 }
+const DUE_REPORT_WIDTHS = [22,78,58,52,40,76,65,55,55,50,55,57,55,65,52,100,65,55,65,70];
 const DUE_REPORT_COLUMNS = [
   'S.No.', 'Party Name', 'Doc No.', 'Agreement Date', 'Vehicle Type (2W/4W)', 'Vehicle Name', 'Vehicle No.',
   'Total Installments', 'EMI', 'DP Due', 'Due Date', 'Last Month Paid', 'Current Month EMI',
-  'Net Total Pending Amt.', 'Net OD', 'Phone No.', 'Remarks'
+  'Net Total Pending Amt.', 'Net OD', 'Phone No.', 'Remarks', 'Paid Installments', 'Installments to Be Paid', 'Area'
 ];
+function installmentCounts(customer) {
+  const total = Math.max(0, Math.floor(Number(customer.months) || 0));
+  const amountPaid = Math.max(0, Number(customer.paid) || 0);
+  const emi = Number(customer.emi) || 0;
+  const settled = Number(customer.totalPayable) > 0 && amountPaid >= Number(customer.totalPayable);
+  const paid = settled ? total : Math.min(total, emi > 0 ? Math.floor(amountPaid / emi) : 0);
+  return { total, paid, remaining: total - paid };
+}
+const customerArea = (customer) => customer.area || customer.village || customer.mandal || customer.zone || '—';
+const DUE_MONEY_COLUMNS = new Set(['EMI', 'DP Due', 'Last Month Paid', 'Current Month EMI', 'Net Total Pending Amt.', 'Net OD']);
+function dueReportValue(value, index) {
+  const text = String(value ?? '');
+  return DUE_MONEY_COLUMNS.has(DUE_REPORT_COLUMNS[index]) ? money(value)
+    : /^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text.slice(8,10)}-${text.slice(5,7)}-${text.slice(0,4)}` : text;
+}
 function dueReportMatrix(options = {}) {
   const onDate = options.onDate || isoDate();
   const reportDate = new Date(`${onDate}T00:00:00`);
@@ -715,7 +731,8 @@ function dueReportMatrix(options = {}) {
       index + 1, customer.name, customer.docNumber || customer.accountNo || customer.ledgerCode || customer.code, agreementDate, vehicleType,
       [customer.vehicle, customer.vehicleModel].filter(Boolean).join(' '), customer.regNo || '', Number(customer.months) || 0,
       Number(customer.emi) || 0, Number(customer.dpDue) || 0, customer.nextDue || '', previousMonthPaid,
-      Number(customer.emi) || 0, netPending, netOverdue, customer.phone || customer.phoneR || customer.phoneO || '', customer.remarks || customer.notes || ''
+      Number(customer.emi) || 0, netPending, netOverdue, customer.phone || customer.phoneR || customer.phoneO || '', customer.remarks || customer.notes || '',
+      installmentCounts(customer).paid, installmentCounts(customer).remaining, customerArea(customer)
     ];
   });
   return [DUE_REPORT_COLUMNS, ...rows];
@@ -734,7 +751,7 @@ function duePage() {
   const zoneOptions = [...new Set([...(store.branches||[]).map((branch)=>branch.name),...(store.lines||[]).filter((line)=>line.type==='Main Zone').map((line)=>line.name),...store.customers.map((c) => c.branch || c.zone || c.village)].filter(Boolean))].map((zone) => `<option>${esc(zone)}</option>`).join('');
   const subZoneOptions = [...new Set(store.customers.map((c) => c.mandal || c.village).filter(Boolean))].map((zone) => `<option>${esc(zone)}</option>`).join('');
   const villageOptions = [...new Set(store.customers.map((c) => c.village).filter(Boolean))].map((village) => `<option>${esc(village)}</option>`).join('');
-  return `${heading('Installment due list', 'Filter, sort, print, and export the customer collection schedule.', `${btn('⎙ Print report', 'print-due', 'btn')}${btn('↓ Export to Excel', 'export-due', 'btn btn-primary')}`)}
+  return `${heading('Installment due list', 'Filter, sort, print, and export the customer collection schedule.', `${btn('⎙ Print report', 'print-due', 'btn')}${btn('↓ Export pdf_1', 'export-due', 'btn btn-primary', 'data-format="pdf_1" title="Export detailed due list PDF"')}${btn('↓ Export pdf_2', 'export-due', 'btn btn-primary', 'data-format="pdf_2" title="Export installment summary PDF"')}`)}
     <section class="metric-grid"><div class="metric-tile"><small>Accounts with balance</small><strong>${store.customers.filter((c) => c.status === 'Active').length}</strong><span>Active agreements</span></div><div class="metric-tile"><small>Overdue installments</small><strong>${store.customers.filter((c) => c.status === 'Active' && c.nextDue && c.nextDue < isoDate()).length}</strong><span>Follow-up needed</span></div><div class="metric-tile"><small>Outstanding installment total</small><strong>${money(store.customers.filter((c) => c.status === 'Active').reduce((sum,c) => sum + dueAmount(c),0))}</strong><span>Next collection amount</span></div></section>
     <section class="panel due-filter-panel"><div class="due-filter-grid">
       <div class="field"><label for="due-from-account">From HP account</label><select id="due-from-account" data-refresh><option value="">First account</option>${accountOptions}</select></div>
@@ -757,7 +774,7 @@ function duePage() {
     <div class="due-toggle-row"><label><input id="seizing-only" type="checkbox" data-refresh /> Seizing</label><label><input id="monthly-collection" type="checkbox" data-refresh /> Monthly collection</label><label><input id="addresswise" type="checkbox" data-refresh /> Addresswise</label><label><input id="advance-payment" type="checkbox" data-refresh /> Advance payment</label><button class="text-button" type="button" data-action="clear-village">Clear village filter</button></div></section>
     <section class="panel due-actions"><button class="btn btn-primary" type="button" data-action="generate-demand">Generate HP demand and collection</button><button class="btn" type="button" data-action="print-due">Print HP demand and collection</button><button class="btn" type="button" data-action="print-due">Print demand details</button><button class="btn" type="button" data-action="print-due">Print due list</button><button class="btn" type="button" data-action="due-view" data-view="dp">DP due list</button><button class="btn" type="button" data-action="due-view" data-view="not-paid">Not paid</button><button class="btn" type="button" data-action="due-view" data-view="abstract">Print abstract</button><button class="btn" type="button" data-action="due-view" data-view="time-over">Time over</button><button class="btn" type="button" data-action="due-view" data-view="mandalam">Due list Mandalam</button><button class="btn" type="button" data-action="navigate:home">Close</button></section>
     <div class="notice" id="due-notice">Due amounts are calculated from each account’s next scheduled installment and remaining balance.</div><section class="panel data-panel" id="due-screen-panel"><div class="panel-toolbar"><div><h2 class="panel-title" id="due-title">Accounts due</h2><p class="panel-subtitle" id="due-count">${dueAccounts({includeSeized:true}).length} accounts</p></div><label class="search-box"><input data-filter-table placeholder="Search customer, HP code, village…" /></label></div><div class="table-wrap"><table><thead><tr><th>Customer</th><th>HP code</th><th>Type</th><th>Village / mandal</th><th>Installment date</th><th>Installments due</th><th>EMI</th><th>Amount due</th><th>Collection status</th></tr></thead><tbody id="due-table">${dueRows({includeSeized:true})}</tbody></table></div></section>
-    <section id="due-print-report" class="due-print-report" aria-hidden="true"><div class="due-print-heading"><strong>PADMA BHUSHAN AUTO FINANCE</strong><span>Installmentwise</span></div><h1>DUE LIST REPORT AS ON <span id="due-print-date">${esc(isoDate())}</span></h1><p id="due-print-summary"></p><div class="due-print-table-wrap"><table><thead><tr>${DUE_REPORT_COLUMNS.map((column) => `<th>${esc(column)}</th>`).join('')}</tr></thead><tbody id="due-print-table"></tbody></table></div></section>`;
+    <section id="due-print-report" class="due-print-report" aria-hidden="true"><div class="due-print-heading"><strong>PADMA BHUSHAN AUTO FINANCE</strong><span>Installmentwise</span></div><h1>DUE LIST REPORT AS ON <span id="due-print-date">${esc(isoDate())}</span></h1><p id="due-print-summary"></p><div class="due-print-table-wrap"><table><thead><tr>${DUE_REPORT_COLUMNS.map((column,index) => `<th style="width:${DUE_REPORT_WIDTHS[index]/DUE_REPORT_WIDTHS.reduce((sum,width)=>sum+width,0)*100}%">${esc(column)}</th>`).join('')}</tr></thead><tbody id="due-print-table"></tbody></table></div></section>`;
 }
 
 function ledgerPage(code = store.customers[0]?.code || '', mode = 'ledger', from = shiftDate(-180), to = isoDate(), printBalances = 'Yes') {
@@ -808,7 +825,7 @@ function hpRegisterPage(code = store.customers[0]?.code || '', mode = 'today', r
   const dpDue=Number(c.dpDue)||0;
   const shownBalance=mode==='complete'?balance+dpDue:amountDue+dpDue;
   const totalBalance=balance+dpDue;
-  return `${heading('HP register', 'Look up an HP account and review today or complete balance.', `${btn('↓ Export register', 'export-applications', 'btn')}${btn('⎙ Print register', 'print', 'btn')}`)}
+  return `${heading('HP register', 'Look up an HP account and review today or complete balance.', `${btn('↓ Export PDF', 'export-applications', 'btn')}${btn('⎙ Print register', 'print', 'btn')}`)}
     <section class="panel hp-lookup-panel"><div class="hp-lookup-fields"><div class="field"><label for="hp-account">HP account</label><select id="hp-account">${accountOptions}</select></div><div class="field"><label for="hp-report-date">Reporting date</label><input id="hp-report-date" type="date" value="${reportDate}" /></div><button class="btn btn-primary" type="button" data-action="hp-select">Select</button></div>
       <div class="hp-register-actions"><button class="btn ${mode==='today'?'btn-primary':''}" type="button" data-action="hp-balance" data-mode="today">✓ Today balance</button><button class="btn ${mode==='complete'?'btn-primary':''}" type="button" data-action="hp-balance" data-mode="complete">▤ Complete balance</button><button class="btn btn-danger" type="button" data-action="navigate:home">× Close</button></div>
     </section>
@@ -826,7 +843,7 @@ function renderHpRegister(mode = hpBalanceMode) {
 function monthlyPage() {
   const monthStart = `${isoDate().slice(0,7)}-01`;
   const branchOptions=[...new Set([...(store.branches||[]).map((branch)=>branch.name),...store.customers.map((customer)=>customer.branch||customer.zone||customer.village).filter(Boolean)])].map((branch)=>`<option>${esc(branch)}</option>`).join('');
-  return `${heading('Monthly transactions', 'View finance disbursals and collection activity by date and branch.', `${btn('↓ Export to Excel','export-monthly','btn')}${btn('⎙ Print report', 'print', 'btn')}`)}<section class="panel report-filters"><div class="field"><label>From date</label><input type="date" id="monthly-from" value="${monthStart}" /></div><div class="field"><label>To date</label><input type="date" id="monthly-to" value="${isoDate()}" /></div><div class="field"><label>Transaction type</label><select id="monthly-type"><option value="all">Collection and finance</option><option value="Collection">Collection</option><option value="Finance">Finance</option></select></div><div class="field"><label>Branch</label><select id="monthly-branch"><option value="all">All branches</option>${branchOptions}</select></div><div class="spacer"></div><button class="btn btn-primary" type="button" data-action="filter-monthly">Show transactions</button></section><section class="metric-grid" id="monthly-metrics"></section><section class="panel data-panel"><div class="panel-toolbar"><div><h2 class="panel-title">Transaction details</h2><p class="panel-subtitle" id="monthly-period">${shortDate(monthStart)} — ${shortDate(isoDate())}</p></div><div class="section-tabs"><button class="active" data-action="month-tab" data-type="all">All entries</button><button data-action="month-tab" data-type="Collection">Collection</button><button data-action="month-tab" data-type="Finance">Finance</button></div></div><div id="monthly-transactions"></div></section>`;
+  return `${heading('Monthly transactions', 'View finance disbursals and collection activity by date and branch.', `${btn('↓ Export PDF','export-monthly','btn')}${btn('⎙ Print report', 'print', 'btn')}`)}<section class="panel report-filters"><div class="field"><label>From date</label><input type="date" id="monthly-from" value="${monthStart}" /></div><div class="field"><label>To date</label><input type="date" id="monthly-to" value="${isoDate()}" /></div><div class="field"><label>Transaction type</label><select id="monthly-type"><option value="all">Collection and finance</option><option value="Collection">Collection</option><option value="Finance">Finance</option></select></div><div class="field"><label>Branch</label><select id="monthly-branch"><option value="all">All branches</option>${branchOptions}</select></div><div class="spacer"></div><button class="btn btn-primary" type="button" data-action="filter-monthly">Show transactions</button></section><section class="metric-grid" id="monthly-metrics"></section><section class="panel data-panel"><div class="panel-toolbar"><div><h2 class="panel-title">Transaction details</h2><p class="panel-subtitle" id="monthly-period">${shortDate(monthStart)} — ${shortDate(isoDate())}</p></div><div class="section-tabs"><button class="active" data-action="month-tab" data-type="all">All entries</button><button data-action="month-tab" data-type="Collection">Collection</button><button data-action="month-tab" data-type="Finance">Finance</button></div></div><div id="monthly-transactions"></div></section>`;
 }
 
 function vehiclePage() {
@@ -858,7 +875,7 @@ function voucherPage(kind='voucher') {
   else if(kind==='contra')fields=`<div class="field"><label for="voucher-from-code">From A/C code *</label><input id="voucher-from-code" name="fromCode" required placeholder="Cash / bank code" /></div><div class="field"><label for="voucher-from-name">From account name *</label><input id="voucher-from-name" name="fromName" required placeholder="Cash or bank account" /></div><div class="field"><label for="voucher-to-code">To A/C code *</label><input id="voucher-to-code" name="toCode" required placeholder="Cash / bank code" /></div><div class="field"><label for="voucher-to-name">To account name *</label><input id="voucher-to-name" name="toName" required placeholder="Cash or bank account" /></div><div class="field"><label for="voucher-mode">Transfer mode</label><select id="voucher-mode" name="mode"><option>Bank transfer</option><option>Cash</option><option>Cheque</option></select></div><div class="field"><label for="voucher-bank">Bank name</label><input id="voucher-bank" name="bank" placeholder="If applicable" /></div><div class="field"><label for="voucher-reference">Cheque / transaction no.</label><input id="voucher-reference" name="reference" placeholder="Reference number" /></div><div class="field"><label for="voucher-amount">Transfer amount (₹) *</label><input id="voucher-amount" name="amount" type="number" min="0.01" step="0.01" required /></div><div class="field full"><label for="voucher-entry-description">Description</label><textarea id="voucher-entry-description" name="description" placeholder="Contra voucher narration"></textarea></div>`;
   else fields=`<div class="field"><label for="voucher-type">Voucher type *</label><select id="voucher-type" name="voucherType"><option>Receipt</option><option>Debit</option><option>Credit</option><option>Adjustment</option></select></div><div class="field"><label for="voucher-account-code">Main A/C code</label><input id="voucher-account-code" name="accountCode" placeholder="Account code" /></div><div class="field"><label for="voucher-account-name">Account name *</label><input id="voucher-account-name" name="accountName" required placeholder="Account name" /></div><div class="field"><label for="voucher-customer">HP customer</label><select id="voucher-customer" name="customerCode">${customerSelect}</select></div><div class="field"><label for="voucher-mode">Mode</label><select id="voucher-mode" name="mode"><option>Cash</option><option>Bank transfer</option><option>Cheque</option><option>UPI</option></select></div><div class="field"><label for="voucher-bank">Bank name</label><input id="voucher-bank" name="bank" placeholder="Bank name" /></div><div class="field"><label for="voucher-reference">Cheque / transaction no.</label><input id="voucher-reference" name="reference" placeholder="Reference number" /></div><div class="field"><label for="voucher-book">Book no.</label><input id="voucher-book" name="bookNo" placeholder="Receipt / voucher book" /></div><div class="field"><label for="voucher-amount">Amount (₹) *</label><input id="voucher-amount" name="amount" type="number" min="0.01" step="0.01" required /></div><div class="field full"><label for="voucher-entry-description">Narration / description</label><textarea id="voucher-entry-description" name="description" placeholder="Voucher details"></textarea></div>`;
   const recordsHtml=records.length?records.map((voucher)=>`<tr data-record><td>${shortDate(voucher.date)}</td><td><strong>${esc(voucher.number)}</strong></td><td>${esc(voucher.accountName||voucher.mainName||voucher.payee||voucher.fromName||'—')}</td><td>${esc(voucher.contraName||voucher.toName||voucher.voucherType||'—')}</td><td>${money(voucher.amount)}</td><td>${esc(voucher.mode||voucher.entryType||'—')}</td><td>${esc(voucher.description||'—')}</td><td><button class="btn btn-small" type="button" data-action="load-voucher" data-id="${esc(voucher.id)}">Select</button></td></tr>`).join(''):'<tr><td colspan="8"><div class="empty-state">No entries recorded for this page yet.</div></td></tr>';
-  return `${heading(config.title,config.subtitle,`${btn('⎙ Print list','print','btn')}${btn('↓ Export Excel','export-vouchers','btn btn-primary')}${btn('Close','navigate:home','btn')}`)}<div class="voucher-layout"><form id="voucher-form" class="panel form-panel" data-form="voucher" data-kind="${kind}"><div class="form-section"><h2 class="form-section-head"><span>1</span> ${config.title} details</h2><div class="form-grid"><div class="field"><label for="voucher-date">Date *</label><input id="voucher-date" name="date" type="date" required value="${isoDate()}" /></div><div class="field"><label for="voucher-number">${kind==='journal'?'Journal':'Voucher'} no. *</label><input id="voucher-number" name="number" required value="${number}" /></div>${fields}</div></div><div class="form-actions voucher-actions"><button class="btn btn-success" type="submit">Save</button><button class="btn" type="button" data-action="find-voucher">Find</button><button class="btn btn-primary" type="button" data-action="update-voucher">Update</button><button class="btn btn-danger" type="button" data-action="delete-voucher">Delete</button><button class="btn" type="button" data-action="cancel-voucher">Cancel</button><button class="btn" type="button" data-action="list-vouchers">List</button><button class="btn" type="button" data-action="navigate:home">Close</button></div></form><aside class="panel summary-card"><h3>Entry summary</h3><div class="summary-line"><span>Entry type</span><strong>${config.title}</strong></div><div class="summary-line"><span>Saved entries</span><strong>${records.length}</strong></div><div class="summary-line"><span>Next number</span><strong>${number}</strong></div><div class="summary-note">Saved ${kind} records stay in this browser and can be selected, updated, printed, or deleted.</div></aside></div><section class="panel data-panel voucher-list" id="voucher-list"><div class="panel-toolbar"><div><h2 class="panel-title">${config.title} list</h2><p class="panel-subtitle">${records.length} saved entries</p></div><label class="search-box"><input data-filter-table placeholder="Search voucher no., account, description…" /></label></div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Voucher no.</th><th>Account</th><th>Contra / type</th><th>Amount</th><th>Mode</th><th>Description</th><th></th></tr></thead><tbody>${recordsHtml}</tbody></table></div></section>`;
+  return `${heading(config.title,config.subtitle,`${btn('⎙ Print list','print','btn')}${btn('↓ Export PDF','export-vouchers','btn btn-primary')}${btn('Close','navigate:home','btn')}`)}<div class="voucher-layout"><form id="voucher-form" class="panel form-panel" data-form="voucher" data-kind="${kind}"><div class="form-section"><h2 class="form-section-head"><span>1</span> ${config.title} details</h2><div class="form-grid"><div class="field"><label for="voucher-date">Date *</label><input id="voucher-date" name="date" type="date" required value="${isoDate()}" /></div><div class="field"><label for="voucher-number">${kind==='journal'?'Journal':'Voucher'} no. *</label><input id="voucher-number" name="number" required value="${number}" /></div>${fields}</div></div><div class="form-actions voucher-actions"><button class="btn btn-success" type="submit">Save</button><button class="btn" type="button" data-action="find-voucher">Find</button><button class="btn btn-primary" type="button" data-action="update-voucher">Update</button><button class="btn btn-danger" type="button" data-action="delete-voucher">Delete</button><button class="btn" type="button" data-action="cancel-voucher">Cancel</button><button class="btn" type="button" data-action="list-vouchers">List</button><button class="btn" type="button" data-action="navigate:home">Close</button></div></form><aside class="panel summary-card"><h3>Entry summary</h3><div class="summary-line"><span>Entry type</span><strong>${config.title}</strong></div><div class="summary-line"><span>Saved entries</span><strong>${records.length}</strong></div><div class="summary-line"><span>Next number</span><strong>${number}</strong></div><div class="summary-note">Saved ${kind} records stay in this browser and can be selected, updated, printed, or deleted.</div>${kind==='payment'?'<section id="payment-upi-qr" class="payment-upi-qr" hidden aria-labelledby="payment-upi-title"><h3 id="payment-upi-title">Scan to pay with UPI</h3><div class="payment-qr-crop"><img src="assets/phonepe-qr.png" width="345" height="701" alt="PhonePe payment QR code for KUDAMA PRADEEP KUMAR" /></div><p>Enter the transaction number after payment.</p></section>':''}</aside></div><section class="panel data-panel voucher-list" id="voucher-list"><div class="panel-toolbar"><div><h2 class="panel-title">${config.title} list</h2><p class="panel-subtitle">${records.length} saved entries</p></div><label class="search-box"><input data-filter-table placeholder="Search voucher no., account, description…" /></label></div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Voucher no.</th><th>Account</th><th>Contra / type</th><th>Amount</th><th>Mode</th><th>Description</th><th></th></tr></thead><tbody>${recordsHtml}</tbody></table></div></section>`;
 }
 function saveVoucherEntry(form, update=false) {
   const kind=form.dataset.kind;const data=Object.fromEntries(new FormData(form).entries());const amount=Number(data.amount)||0;const editingId=form.dataset.editingId||'';
@@ -873,9 +890,14 @@ function saveVoucherEntry(form, update=false) {
   else {const prefix={voucher:'VCH',journal:'JV',payment:'PV',contra:'CV'}[kind];store.vouchers.unshift({id:`${prefix}-${Date.now()}-${store.nextVoucher}`,kind,...data,amount,created:isoDate()});store.nextVoucher+=1;showToast(`${data.number} saved.`);}
   persist();render();
 }
+function updatePaymentQr() {
+  const panel=document.querySelector('#payment-upi-qr');
+  if(panel)panel.hidden=document.querySelector('#voucher-mode')?.value!=='UPI';
+}
 function loadVoucherEntry(id) {
   const voucher=store.vouchers.find((entry)=>entry.id===id);const form=document.querySelector('#voucher-form');if(!voucher||!form)return;
   Object.entries(voucher).forEach(([name,value])=>{const field=form.elements.namedItem(name);if(field&&value!=null&&field.tagName!=='FIELDSET')field.value=String(value);});
+  updatePaymentQr();
   form.dataset.editingId=voucher.id;document.querySelector('#voucher-number').value=voucher.number;showToast(`Loaded ${voucher.number} for editing.`);form.querySelector('#voucher-date')?.focus({preventScroll:true});
 }
 function findVoucherEntry() {
@@ -891,7 +913,9 @@ function deleteVoucherEntry() {
 function cancelVoucherEntry() { const form=document.querySelector('#voucher-form');if(!form)return;form.reset();form.dataset.editingId='';const prefix={voucher:'VCH',journal:'JV',payment:'PV',contra:'CV'}[form.dataset.kind];form.elements.namedItem('number').value=`${prefix}-${String(store.nextVoucher).padStart(4,'0')}`; }
 function exportVouchers() {
   const kind=document.querySelector('#voucher-form')?.dataset.kind||'voucher';const entries=store.vouchers.filter((entry)=>entry.kind===kind);const keys=[...new Set(entries.flatMap((entry)=>Object.keys(entry)))].filter((key)=>!['id','kind','created','updated'].includes(key));
-  exportCsv(`profit-plus-${kind}-entries.csv`,[['Entry type',...keys],...entries.map((entry)=>[kind,...keys.map((key)=>entry[key]??'')])]);
+  const title={voucher:'Voucher entries',journal:'Journal entries',payment:'Payment entries',contra:'Contra vouchers'}[kind];
+  const label=key=>key.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,letter=>letter.toUpperCase());
+  exportTablePdf(`profit-plus-${kind}-entries.pdf`,title,[['Entry type',...keys.map(label)],...entries.map(entry=>[kind,...keys.map(key=>key==='amount'?money(entry[key]):key==='date'?shortDate(entry[key]):entry[key]??'')])]);
 }
 
 function hpDetailsPage() {
@@ -907,14 +931,18 @@ function renderHpDetails() {
 }
 function showHpDetail(code) {
   const customer=store.customers.find((record)=>record.code===code);const panel=document.querySelector('#hp-detail-summary');if(!panel||!customer)return;
-  const groups=[
-    ['Party details',[['HP code',customer.code],['Account no.',customer.accountNo],['Party type',customer.partyType||'HP'],['Party name',customer.name],['Father / husband',customer.father],['Age',customer.age],['Date of birth',shortDate(customer.dob)],['Occupation',customer.occupation],['Door no.',customer.doorNo],['Street',customer.street],['Village / town',customer.village],['Mandal',customer.mandal],['District',customer.district],['State',customer.state],['PIN code',customer.pinCode],['Branch',customer.branch],['Godown',customer.godown],['Zone',customer.zone],['Area',customer.area],['Mobile',customer.phone],['STD code',customer.stdCode],['Phone (residence)',customer.phoneR],['Phone (office)',customer.phoneO]]],
+  const groups=customerDetailGroups(customer);
+  panel.innerHTML=`<h3>${esc(customer.name)} · ${esc(customer.code)}</h3>${groups.map(([title,rows])=>`<h4 class="hp-detail-section-title">${esc(title)}</h4>${rows.map(([label,value])=>`<div class="summary-line"><span>${esc(label)}</span><strong>${esc(value??'—')}</strong></div>`).join('')}`).join('')}<div class="hp-details-actions"><button class="btn btn-small" type="button" data-action="edit-application" data-code="${esc(customer.code)}">Edit account</button><button class="btn btn-small btn-primary" type="button" data-action="open-calculation" data-code="${esc(customer.code)}">Calculation</button></div>`;
+}
+function customerDetailGroups(customer) {
+  const counts=installmentCounts(customer);
+  return [
+    ['Party details',[['HP code',customer.code],['Account no.',customer.accountNo],['Party type',customer.partyType||'HP'],['Party name',customer.name],['Father / husband',customer.father],['Age',customer.age],['Date of birth',shortDate(customer.dob)],['Occupation',customer.occupation],['Door no.',customer.doorNo],['Street',customer.street],['Village / town',customer.village],['Mandal',customer.mandal],['District',customer.district],['State',customer.state],['PIN code',customer.pinCode],['Branch',customer.branch],['Godown',customer.godown],['Zone',customer.zone],['Area',customerArea(customer)],['Phone number',customer.phone||customer.phoneR||customer.phoneO],['STD code',customer.stdCode],['Phone (residence)',customer.phoneR],['Phone (office)',customer.phoneO]]],
     ['Guarantor details',[['Guarantor name',customer.guarantor],['Father / husband',customer.guarantorFather],['Age',customer.guarantorAge],['Occupation',customer.guarantorOccupation],['Mobile',customer.guarantorPhone],['Door no.',customer.guarantorDoorNo],['Street',customer.guarantorStreet],['Village / town',customer.guarantorVillage],['Mandal',customer.guarantorMandal],['District',customer.guarantorDistrict],['STD code',customer.guarantorStdCode],['Phone (residence)',customer.guarantorPhoneR],['Phone (office)',customer.guarantorPhoneO]]],
     ['Vehicle details',[['Vehicle type',customer.vehicleType],['Vehicle name / make',customer.vehicle],['Model',customer.vehicleModel],['Registration no.',customer.regNo],['Engine no.',customer.engineNo],['Chassis no.',customer.chassisNo],['On-road price',money(customer.purchasePrice)],['Delivery date',shortDate(customer.deliveryDate)]]],
-    ['Finance details',[['Finance date',shortDate(customer.financeDate||customer.created)],['First installment date',shortDate(customer.firstDueDate||customer.nextDue)],['Maturity date',shortDate(customer.maturityDate)],['Finance amount',money(customer.principal)],['Down payment',money(customer.downPayment)],['Initial payment',money(customer.initialPayment)],['DP due',money(customer.dpDue)],['Document charges',money(customer.docCharges)],['Interest rate',`${Number(customer.interestRate)||0}%`],['No. of installments',customer.months],['Installment amount',money(customer.emi)],['Total payable',money(customer.totalPayable)],['Amount paid',money(customer.paid)],['Balance',money(Math.max(0,customer.totalPayable-customer.paid))],['Next due date',shortDate(customer.nextDue)],['Account status',customer.status]]],
+    ['Finance details',[['Finance date',shortDate(customer.financeDate||customer.created)],['First installment date',shortDate(customer.firstDueDate||customer.nextDue)],['Maturity date',shortDate(customer.maturityDate)],['Finance amount',money(customer.principal)],['Down payment',money(customer.downPayment)],['Initial payment',money(customer.initialPayment)],['DP due',money(customer.dpDue)],['Document charges',money(customer.docCharges)],['Interest rate',`${Number(customer.interestRate)||0}%`],['Total installments',counts.total],['Paid installments',counts.paid],['Installments to be paid',counts.remaining],['Installment amount',money(customer.emi)],['Total payable',money(customer.totalPayable)],['Amount paid',money(customer.paid)],['Balance',money(Math.max(0,customer.totalPayable-customer.paid))],['Next due date',shortDate(customer.nextDue)],['Account status',customer.status]]],
     ['Account and recovery details',[['Company',customer.company],['Ledger code',customer.ledgerCode],['Verified by',customer.verifiedBy],['Seizing status',customer.seizingStatus],['RTO agent',customer.rtoAgent],['C Book',customer.cBook],['E no.',customer.eNo],['C no.',customer.cNo],['Assigned / done by',customer.assignedBy],['Consultant',customer.consultant],['Agent phone no.',customer.agentPhone],['HP return',customer.hpReturn],['Account description',customer.accountDescription],['Narration',customer.narration],['Notice description',customer.noticeDescription],['Account close description',customer.accountCloseDescription],['Promise to pay',shortDate(customer.ptp)],['Visit date',shortDate(customer.visitDate)],['Remarks',customer.remarks],['Application notes',customer.notes]]],
   ];
-  panel.innerHTML=`<h3>${esc(customer.name)} · ${esc(customer.code)}</h3>${groups.map(([title,rows])=>`<h4 class="hp-detail-section-title">${esc(title)}</h4>${rows.map(([label,value])=>`<div class="summary-line"><span>${esc(label)}</span><strong>${esc(value??'—')}</strong></div>`).join('')}`).join('')}<div class="hp-details-actions"><button class="btn btn-small" type="button" data-action="edit-application" data-code="${esc(customer.code)}">Edit account</button><button class="btn btn-small btn-primary" type="button" data-action="open-calculation" data-code="${esc(customer.code)}">Calculation</button></div>`;
 }
 
 let odCalculationMode='od';
@@ -1067,23 +1095,153 @@ function render(accountCode) {
   updateCounts();
 }
 
-function exportCsv(filename, rows) {
-  const csv = rows.map((row) => row.map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
-  const link = document.createElement('a');const url=URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' }));link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  showToast(`${filename} downloaded.`);
+function exportTablePdf(filename, title, matrix) {
+  const [columns, ...records] = matrix;
+  const body = records.map(row => row.map(value => String(value ?? '')));
+  if (!body.length) body.push([{ text: 'No records to export.', colSpan: columns.length }, ...Array(columns.length-1).fill('')]);
+  downloadPdf(filename, {
+    pageSize: columns.length > 10 ? 'A3' : 'A4', pageOrientation: 'landscape',
+    defaultStyle: { font: 'Roboto', fontSize: 8 },
+    content: [
+      { text: 'PADMA BHUSHAN AUTO FINANCE', style: 'company' },
+      { text: title, style: 'title' },
+      { text: `${shortDate(isoDate())} · ${records.length} records · Amounts in INR`, margin: [0,0,0,12] },
+      { layout: 'lightHorizontalLines', table: {
+        headerRows: 1, dontBreakRows: true, widths: columns.map(() => '*'),
+        body: [columns.map(text => ({ text, bold: true, fillColor: '#edf0f6' })), ...body]
+      }}
+    ]
+  });
 }
-function exportApplications(customers = store.customers, filename = 'profit-plus-account-register.csv') {
-  const columns=['HP code','A/C no.','Party type','Party name','Mobile','Father / husband','Age','Date of birth','Occupation','Door no.','Street','Village / town','Mandal','District','State','PIN code','STD code','Phone residence','Phone office','Branch','Godown','Zone','Area','Guarantor name','Guarantor mobile','Guarantor father / husband','Guarantor age','Guarantor occupation','Guarantor door no.','Guarantor street','Guarantor village','Guarantor mandal','Guarantor district','Guarantor STD code','Guarantor phone residence','Guarantor phone office','Vehicle type','Vehicle name / make','Vehicle model','Vehicle no.','Engine no.','Chassis no.','On-road price','Delivery date','Finance date','First installment date','Maturity date','Finance amount','Down payment','Initial payment','DP due','Document charges','Interest rate','No. installments','EMI','Total payable','Amount paid','Balance','Account status','Ledger code','Company','Verified by','Seizing status','Installments pending','RTO agent','C Book','E no.','C no.','Assigned / done by','Consultant','Agent phone','HP return','Account description','Narration','Notice description','Account close description','PTP date','Visit date','Remarks','Application notes'];
-  exportCsv(filename, [columns,...customers.map((c)=>[c.code,c.accountNo,c.partyType||'HP',c.name,c.phone,c.father,c.age,c.dob,c.occupation,c.doorNo,c.street,c.village,c.mandal,c.district,c.state,c.pinCode,c.stdCode,c.phoneR,c.phoneO,c.branch,c.godown,c.zone,c.area,c.guarantor,c.guarantorPhone,c.guarantorFather,c.guarantorAge,c.guarantorOccupation,c.guarantorDoorNo,c.guarantorStreet,c.guarantorVillage,c.guarantorMandal,c.guarantorDistrict,c.guarantorStdCode,c.guarantorPhoneR,c.guarantorPhoneO,c.vehicleType,c.vehicle,c.vehicleModel,c.regNo,c.engineNo,c.chassisNo,c.purchasePrice,c.deliveryDate,c.financeDate||c.created,c.firstDueDate,c.maturityDate,c.principal,c.downPayment,c.initialPayment,c.dpDue,c.docCharges,c.interestRate,c.months,c.emi,c.totalPayable,c.paid,Math.max(0,c.totalPayable-c.paid),c.status,c.ledgerCode,c.company,c.verifiedBy,c.seizingStatus,c.installmentsPending,c.rtoAgent,c.cBook,c.eNo,c.cNo,c.assignedBy,c.consultant,c.agentPhone,c.hpReturn,c.accountDescription,c.narration,c.noticeDescription,c.accountCloseDescription,c.ptp,c.visitDate,c.remarks,c.notes])]);
+function exportApplications(customers = store.customers, filename = 'profit-plus-account-register.pdf') {
+  const content = customers.flatMap((customer,index) => {
+    const details = customerPdfContent(customer);
+    if (index) details[0].pageBreak = 'before';
+    return details;
+  });
+  if (!content.length) content.push({ text: 'Account register', style: 'title' }, { text: 'No customer accounts to export.' });
+  downloadPdf(filename, { content });
 }
 function exportApplication(code) {
   const customer = store.customers.find(record => record.code === code);
   if (!customer) { showToast('This customer account could not be found.', 'error'); return; }
   const fileCode = customer.code.replace(/[^a-z0-9_-]+/gi, '-');
-  exportApplications([customer], `profit-plus-customer-${fileCode}.csv`);
+  downloadPdf(`profit-plus-customer-${fileCode}.pdf`, { content: customerPdfContent(customer) });
 }
-function exportDue() {
-  exportCsv('profit-plus-due-list.csv', dueReportMatrix(getDueFilterOptions()));
+function customerPdfContent(customer) {
+  return [
+    { text: customer.company || 'PADMA BHUSHAN AUTO FINANCE', style: 'company' },
+    { text: 'Customer details', style: 'title' },
+    { text: `${customer.code} · ${customer.name} · ${shortDate(isoDate())}`, margin: [0,0,0,12] },
+    ...customerDetailGroups(customer).map(([title, fields]) => {
+      const rows = [];
+      for (let index = 0; index < fields.length; index += 2) {
+        const pair = fields.slice(index, index + 2).flatMap(([label,value]) => [
+          { text: label, color: '#526078' }, { text: String(value ?? '—'), bold: true }
+        ]);
+        if (pair.length === 2) pair.push('', '');
+        rows.push(pair);
+      }
+      return { margin: [0,0,0,12], layout: 'lightHorizontalLines', table: {
+        headerRows: 1, widths: [100, '*', 100, '*'],
+        body: [[{ text: title, colSpan: 4, style: 'section' }, '', '', ''], ...rows]
+      }};
+    })
+  ];
+}
+function exportDue(format = 'pdf_1') {
+  const options = getDueFilterOptions();
+  const matrix = dueReportMatrix(options);
+  if (format === 'pdf_2') { exportDueSummary(options, matrix); return; }
+  const rows = matrix.slice(1).map(row => row.map((value,index) => ({
+    text: dueReportValue(value,index),
+    alignment: DUE_MONEY_COLUMNS.has(DUE_REPORT_COLUMNS[index]) ? 'right' : 'left',
+    noWrap: DUE_REPORT_COLUMNS[index] === 'Phone No.'
+  })));
+  if (!rows.length) rows.push([{ text: 'No accounts match the selected filters.', colSpan: DUE_REPORT_COLUMNS.length }, ...Array(DUE_REPORT_COLUMNS.length-1).fill('')]);
+  // A3 keeps all collection details readable together, including the installment counts.
+  const weights = DUE_REPORT_WIDTHS;
+  const tableWidth = 1190.55 - 48 - DUE_REPORT_COLUMNS.length * 6;
+  const weightTotal = weights.reduce((sum,value) => sum+value,0);
+  downloadPdf('profit-plus-due-list.pdf', {
+    pageSize: 'A3', pageOrientation: 'landscape', pageMargins: [24,28,24,32],
+    defaultStyle: { font: 'Roboto', fontSize: 7.5 },
+    content: [
+      { text: 'PADMA BHUSHAN AUTO FINANCE', style: 'company' },
+      { text: `Due list report as on ${shortDate(options.onDate)}`, style: 'title' },
+      { text: `${matrix.length-1} accounts · ${options.branch} · ${options.village} · Amounts in INR`, margin: [0,0,0,10] },
+      { layout: { hLineWidth: () => 0.5, vLineWidth: () => 0, hLineColor: () => '#dce1ea', paddingLeft: () => 3, paddingRight: () => 3 }, table: {
+        headerRows: 1, dontBreakRows: true, widths: weights.map(weight => weight / weightTotal * tableWidth),
+        body: [DUE_REPORT_COLUMNS.map(text => ({ text, bold: true, fillColor: '#edf0f6' })), ...rows]
+      }}
+    ]
+  });
+}
+function exportDueSummary(options, matrix) {
+  const accounts = dueAccounts(options);
+  const groups = new Map();
+  const reportDate = new Date(`${options.onDate}T00:00:00`);
+  let totalDue = 0, totalDp = 0;
+  accounts.forEach(customer => {
+    const counts = installmentCounts(customer);
+    const overdue = customer.nextDue && customer.nextDue <= options.onDate
+      ? Math.min(counts.remaining, Math.floor((reportDate-new Date(`${customer.nextDue}T00:00:00`))/(30*86400000))+1) : 0;
+    const balance = Math.max(0,(Number(customer.totalPayable)||0)-(Number(customer.paid)||0));
+    const amount = Math.min(balance,overdue*(Number(customer.emi)||0));
+    const dp = Math.max(0,Number(customer.dpDue)||0);
+    const group = groups.get(overdue) || { count: 0, amount: 0, dp: 0 };
+    group.count++; group.amount+=amount; group.dp+=dp;
+    totalDue+=amount; totalDp+=dp;
+    groups.set(overdue,group);
+  });
+  const header = labels => labels.map(text => ({ text, bold: true, fillColor: '#edf0f6' }));
+  const summary = [...groups].sort((a,b)=>a[0]-b[0]).map(([number,group])=>[
+    String(number),String(group.count),money(group.amount),money(group.dp),money(group.amount+group.dp)
+  ]);
+  summary.push([ { text: 'Total', bold: true },String(accounts.length),money(totalDue),money(totalDp),money(totalDue+totalDp) ]);
+  const details = accounts.map((customer,index) => {
+    const counts = installmentCounts(customer);
+    return [ `${customer.name}\n${customer.code}`, { text: String(customer.phone||customer.phoneR||customer.phoneO||'—'), noWrap: true },
+      customerArea(customer),String(counts.total),String(counts.paid),String(counts.remaining),money(matrix[index+1][13]) ];
+  });
+  if (!details.length) details.push([{ text: 'No accounts match the selected filters.', colSpan: 7 },'','','','','','']);
+  downloadPdf('profit-plus-due-list-pdf_2.pdf', {
+    content: [
+      { text: shortDate(options.onDate), alignment: 'right', margin: [0,0,0,12] },
+      { text: 'Padma Bhushan Auto Finance', style: 'company', alignment: 'center' },
+      { text: 'DUE LIST REPORT AS ON', style: 'title', margin: [0,18,0,6] },
+      { text: `${shortDate(options.onDate)} · ${options.branch} · ${options.village}`, margin: [0,0,0,18] },
+      { layout: 'lightHorizontalLines', table: {
+        headerRows: 1, widths: [70,70,'*','*','*'],
+        body: [header(['Installments due','No. of accounts','Amt Due','DP Amt','Total']),...summary]
+      }},
+      { text: 'Amounts in INR. Installments due counts overdue installments; 0 means no installment is overdue.', fontSize: 8, margin: [0,12,0,0] },
+      { text: 'Customer due details', style: 'title', pageBreak: 'before' },
+      { text: `${shortDate(options.onDate)} · ${accounts.length} accounts · Amounts in INR`, margin: [0,0,0,12] },
+      { layout: 'lightHorizontalLines', fontSize: 8, table: {
+        headerRows: 1, dontBreakRows: true, widths: [100,75,70,30,30,45,'*'],
+        body: [header(['Customer / HP code','Phone No.','Area','Total inst.','Paid inst.','Inst. to be paid','Net pending amt.']),...details]
+      }}
+    ]
+  });
+}
+function downloadPdf(filename, definition) {
+  if (!window.pdfMake) { showToast('PDF files could not be loaded. Reload the page and try again.', 'error'); return; }
+  try {
+    pdfMake.createPdf({
+      pageSize: 'A4', pageMargins: [28,28,28,32], defaultStyle: { font: 'Roboto', fontSize: 9 },
+      styles: {
+        company: { fontSize: 12, bold: true, color: '#243454', margin: [0,0,0,6] },
+        title: { fontSize: 17, bold: true, margin: [0,0,0,6] },
+        section: { fontSize: 11, bold: true, fillColor: '#edf0f6', margin: [0,4,0,4] }
+      },
+      footer: (page,pages) => ({ text: `Page ${page} of ${pages}`, alignment: 'center', fontSize: 8, margin: [0,10,0,0] }),
+      ...definition
+    }).download(filename);
+  } catch (error) {
+    console.error('PDF export failed', error);
+    showToast('The PDF could not be created. Please try again.', 'error');
+  }
 }
 function updateTableFilter(input) {
   if (currentPage === 'applications') { renderApplicationList(); return; }
@@ -1241,8 +1399,7 @@ function renderDueList() {
   if(printTable){
     const matrix=dueReportMatrix(options);
     printTable.innerHTML=matrix.slice(1).map((row)=>`<tr>${row.map((value,index)=>{
-      const text=String(value??'');
-      const printValue=[8,9,11,12,13,14].includes(index)?money(value):/^\d{4}-\d{2}-\d{2}$/.test(text)?`${text.slice(8,10)}-${text.slice(5,7)}-${text.slice(0,4)}`:text;
+      const printValue=dueReportValue(value,index);
       return `<td>${esc(printValue)}</td>`;
     }).join('')}</tr>`).join('');
   }
@@ -1282,7 +1439,7 @@ function monthlyRecords(from,to,type='all',branch='all') {
 function exportMonthly() {
   const from=document.querySelector('#monthly-from')?.value||'0000-01-01';const to=document.querySelector('#monthly-to')?.value||isoDate();const branch=document.querySelector('#monthly-branch')?.value||'all';const type=document.querySelector('#monthly-type')?.value||'all';
   const rows=monthlyRecords(from,to,type,branch);
-  exportCsv('profit-plus-monthly-transactions.csv',[['Reference','Date','HP code','Customer','Transaction type','Mode','Bank','Transaction no.','Amount','Narration'],...rows.map((transaction)=>[transaction.id,transaction.date,transaction.code,store.customers.find((customer)=>customer.code===transaction.code)?.name||'',transaction.type,transaction.mode,transaction.bank,transaction.reference,transaction.amount,transaction.narration])]);
+  exportTablePdf('profit-plus-monthly-transactions.pdf','Monthly transactions',[['Reference','Date','HP code','Customer','Transaction type','Mode','Bank','Transaction no.','Amount','Narration'],...rows.map((transaction)=>[transaction.id,transaction.date,transaction.code,store.customers.find((customer)=>customer.code===transaction.code)?.name||'',transaction.type,transaction.mode,transaction.bank,transaction.reference,money(transaction.amount),transaction.narration])]);
 }
 
 document.addEventListener('click',(event)=>{
@@ -1351,7 +1508,7 @@ document.addEventListener('click',(event)=>{
   else if(action==='edit-application'){const customer=store.customers.find((record)=>record.code===actionButton.dataset.code);if(customer){navigate('new-application');loadApplicationIntoForm(customer);}}
   else if(action==='export-applications')exportApplications();
   else if(action==='export-application')exportApplication(actionButton.dataset.code);
-  else if(action==='export-due')exportDue();
+  else if(action==='export-due')exportDue(actionButton.dataset.format);
   else if(action==='open-ledger')navigate('ledger', actionButton.dataset.code);
   else if(action==='toggle-vehicle'){const c=store.customers.find((x)=>x.code===arg);if(c){c.status=c.status==='Seized'?'Active':'Seized';persist();render();showToast(`${c.code} status updated to ${c.status}.`);}}
   else if(action==='filter-due'){dueViewMode='all';renderDueList();showToast('Due list generated from the selected filters.');}
@@ -1373,6 +1530,7 @@ document.addEventListener('input',(event)=>{
   if(event.target.matches('#hp-detail-query'))renderHpDetails();
 });
 document.addEventListener('change',(event)=>{
+  if(event.target.matches('#voucher-mode'))updatePaymentQr();
   if(event.target.matches('[data-photo-label]'))readApplicationPhoto(event.target);
   if(event.target.matches('input[name="partyType"]'))updateApplicationCode();
   if(event.target.matches('[data-app-filter]'))renderApplicationList();
@@ -1390,6 +1548,7 @@ document.addEventListener('change',(event)=>{
   if(event.target.matches('[data-refresh]'))renderDueList();
 });
 document.addEventListener('reset',(event)=>{
+  if(event.target.matches('#voucher-form'))setTimeout(updatePaymentQr,0);
   if(event.target.matches('#receipt-form'))setTimeout(()=>{event.target.dataset.editingId='';document.querySelector('#receiptNo').value=`RC-${String(store.nextReceipt).padStart(3,'0')}`;updateReceiptSummary();},0);
   if(event.target.matches('#application-form'))setTimeout(()=>{
     const form = event.target;
