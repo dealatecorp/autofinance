@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#e8edf3" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <title>PROFIT+ Auto Finance</title>
     <link rel="icon" type="image/jpeg" href="logo.jpeg" />
     <link rel="stylesheet" href="styles.css" />
@@ -37,6 +38,8 @@
             <button id="profile-button" class="avatar" type="button" aria-label="Open profile menu" aria-expanded="false" aria-controls="profile-menu">AD</button>
             <section id="profile-menu" class="profile-menu" aria-label="User profile" hidden>
               <div class="profile-menu-details"><strong id="profile-name">Administrator</strong><span id="profile-role">Admin</span><small id="profile-username">admin</small></div>
+              <button type="button" class="profile-backup role-admin-only" data-action="export-backup">Export data backup</button>
+              <button type="button" class="profile-backup role-admin-only" data-action="import-backup">Restore data backup</button>
               <button type="button" class="profile-logout" data-action="logout">Log out</button>
             </section>
           </div>
@@ -98,6 +101,7 @@
       </div>
     </div>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <input id="backup-file" type="file" accept=".json,application/json" hidden />
     <script src="vendor/pdfmake.min.js"></script>
     <script src="vendor/vfs_fonts.js"></script>
     <script src="app.js"></script>

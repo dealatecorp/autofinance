@@ -954,3 +954,11 @@ body.employee-role:not(.popup-interface-mode) .employee-workspace .module-card{m
 .payment-qr-crop img{position:absolute;display:block;width:127.777778%;max-width:none;height:auto;left:-11.851852%;top:-78.518519%}
 .payment-upi-qr p{margin:12px 0 0;font-size:12px;line-height:1.5;color:var(--ink)}
 @media print{.payment-upi-qr{display:none!important}}
+.profile-backup{display:block;width:100%;min-height:35px;margin-bottom:7px;text-align:left;padding:8px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);font-size:12px;cursor:pointer}
+.profile-backup:hover{background:#f0eefb}
+.customer-search-dialog{width:min(440px,calc(100vw - 32px));padding:24px;border:1px solid var(--line);border-radius:12px;color:var(--ink);box-shadow:0 16px 48px #1e263b33}
+.customer-search-dialog::backdrop{background:#18203970}
+.customer-search-dialog h2{margin:0 0 18px;font-size:20px}
+.customer-search-dialog label{display:block;margin-bottom:8px;font-size:13px}
+.customer-search-dialog input{width:100%;padding:10px;border:1px solid var(--line);border-radius:6px;color:var(--ink)}
+.customer-search-dialog .actions{margin-top:20px;justify-content:flex-end}

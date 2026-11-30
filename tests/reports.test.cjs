@@ -160,3 +160,18 @@ test('villagewise and installment sorting work and abstract keeps grouped totals
   assert.equal(matrix.length,3);
   assert.deepEqual(Array.from(matrix.find(row=>row[0]==='Village C')),['Village C',2,200]);
 });
+
+test('data backups preserve all records and reject damaged finance data', () => {
+  const run=app();
+  assert.equal(run('JSON.stringify(parseBackup(JSON.stringify(createBackup())).store)'),run('JSON.stringify(store)'));
+  run(`const backup=createBackup();backup.store=structuredClone(store);backup.store.customers[0].customerPhoto='data:image/jpeg;base64,TEST';backup.store.employees=[{id:'EMP-1',username:'collector',password:'test-password'}];backup.store.nextCode=2000;globalThis.validBackup=JSON.stringify(backup);`);
+  assert.equal(run('parseBackup(validBackup).store.nextCode'),2000);
+  assert.equal(run('parseBackup(validBackup).store.customers[0].customerPhoto'),'data:image/jpeg;base64,TEST');
+  assert.equal(run('parseBackup(validBackup).store.employees[0].username'),'collector');
+  assert.throws(()=>run("parseBackup('{bad json')"));
+  assert.throws(()=>run("parseBackup(JSON.stringify({customers:[]}))"));
+  assert.throws(()=>run("{const b=JSON.parse(validBackup);b.store.customers[0].paid=-100;parseBackup(JSON.stringify(b));}"),/finance amounts/);
+  assert.throws(()=>run("{const b=JSON.parse(validBackup);b.store.customers.push(b.store.customers[0]);parseBackup(JSON.stringify(b));}"),/duplicate/);
+  assert.throws(()=>run("{const b=JSON.parse(validBackup);b.store.employees={};parseBackup(JSON.stringify(b));}"),/employees/);
+  assert.throws(()=>run("{const b=JSON.parse(validBackup);b.store.nextCode=0;parseBackup(JSON.stringify(b));}"),/counters/);
+});

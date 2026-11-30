@@ -1329,13 +1329,65 @@ function loadApplicationIntoForm(customer) {
   form.dataset.editingCode=customer.code;form.dataset.paid=String(customer.paid||0);updateApplicationSummary();
   showToast(`Loaded ${customer.code} · ${customer.name}.`);
 }
-function findApplication() {
+async function findApplication() {
   const form=document.querySelector('#application-form');if(!form)return;
   const code=form.elements.namedItem('hpCode').value.trim().toUpperCase();
   let customer=store.customers.find((record)=>record.code.toUpperCase()===code||String(record.accountNo||'').toUpperCase()===code);
-  if(!customer){const query=window.prompt('Enter an HP code, account number, or customer name to find:');if(query)customer=store.customers.find((record)=>record.code.toLowerCase()===query.trim().toLowerCase()||String(record.accountNo||'').toLowerCase()===query.trim().toLowerCase()||record.name.toLowerCase().includes(query.trim().toLowerCase()));}
+  if(!customer){const query=await requestCustomerSearch();if(query===null)return;if(query)customer=store.customers.find((record)=>record.code.toLowerCase()===query.trim().toLowerCase()||String(record.accountNo||'').toLowerCase()===query.trim().toLowerCase()||record.name.toLowerCase().includes(query.trim().toLowerCase()));}
   if(!customer){showToast('No matching finance account was found.','error');return;}
   loadApplicationIntoForm(customer);
+}
+function requestCustomerSearch() {
+  const dialog=document.createElement('dialog');
+  dialog.className='customer-search-dialog';
+  dialog.innerHTML='<form method="dialog"><h2>Find customer</h2><label for="customer-search-query">HP code, account number, or customer name</label><input id="customer-search-query" name="query" required autocomplete="off" /><div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn btn-primary" value="find">Find customer</button></div></form>';
+  document.body.append(dialog);
+  return new Promise(resolve=>{
+    dialog.addEventListener('close',()=>{const value=dialog.returnValue==='find'?dialog.querySelector('input').value.trim():null;dialog.remove();resolve(value);},{once:true});
+    dialog.showModal();dialog.querySelector('input').focus();
+  });
+}
+function printPage() {
+  if(window.desktopApp)window.desktopApp.print();else window.print();
+}
+function createBackup() {
+  let viewMode='popup';
+  try { viewMode=localStorage.getItem(VIEW_MODE_KEY)==='sidebar'?'sidebar':'popup'; } catch {}
+  return {format:'profitplus-backup',version:1,exportedAt:new Date().toISOString(),viewMode,store};
+}
+function parseBackup(text) {
+  const backup=JSON.parse(text);
+  if(backup?.format!=='profitplus-backup'||backup.version!==1||!Array.isArray(backup.store?.customers)||!Array.isArray(backup.store?.transactions))throw new Error('Choose a PROFIT Plus data backup exported from the app.');
+  const data=backup.store;
+  const codes=new Set();
+  for(const customer of data.customers){
+    if(!customer||typeof customer.code!=='string'||!customer.code.trim()||codes.has(customer.code)||typeof customer.name!=='string'||!customer.name.trim())throw new Error('The backup contains invalid or duplicate customer accounts.');
+    codes.add(customer.code);
+    for(const key of ['principal','months','emi','totalPayable','paid'])if(typeof customer[key]!=='number'||!Number.isFinite(customer[key])||customer[key]<0)throw new Error('The backup contains invalid customer finance amounts.');
+  }
+  for(const entry of data.transactions)if(!entry||typeof entry.id!=='string'||typeof entry.code!=='string'||typeof entry.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(entry.date)||typeof entry.amount!=='number'||!Number.isFinite(entry.amount))throw new Error('The backup contains an invalid transaction.');
+  for(const key of ['vouchers','branches','lines','books','godowns','employees','vehicleEvents'])if(data[key]!==undefined&&!Array.isArray(data[key]))throw new Error(`Invalid ${key} in backup.`);
+  for(const key of ['nextCode','nextReceipt','nextVoucher'])if(data[key]!==undefined&&(!Number.isSafeInteger(data[key])||data[key]<1))throw new Error('The backup contains invalid record counters.');
+  return {...backup,store:{...structuredClone(seed),...data}};
+}
+function exportBackup() {
+  if(!activeSession||currentRole!=='admin'){showToast('Sign in as administrator to export a data backup.','error');return;}
+  const url=URL.createObjectURL(new Blob([JSON.stringify(createBackup(),null,2)],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download=`profit-plus-backup-${isoDate()}.json`;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function restoreBackupFile(file) {
+  if(!file||!activeSession||currentRole!=='admin')return;
+  try {
+    if(file.size>50*1024*1024)throw new Error('The backup is larger than 50 MB.');
+    const backup=parseBackup(await file.text());
+    if(!window.confirm(`Restore ${backup.store.customers.length} customer accounts and ${backup.store.transactions.length} transactions? This replaces the current book. A recovery copy of the current book will be saved first.`))return;
+    const recovery=JSON.stringify(createBackup());
+    if(window.desktopApp)await window.desktopApp.saveRecoveryBackup(recovery);
+    else localStorage.setItem('profitplus-before-restore-v1',recovery);
+    if(!persist(backup.store))return;
+    setViewMode(backup.viewMode==='sidebar'?'sidebar':'popup');
+    logOut();showToast('Data backup restored. Sign in to continue.');
+  } catch(error){showToast(`Backup not restored: ${error.message}`,'error');}
 }
 function updateApplicationEntry() {
   const form=document.querySelector('#application-form');const oldCode=form?.dataset.editingCode;
@@ -1445,7 +1497,7 @@ function renderDueList() {
 function printDueReport() {
   if(currentPage==='due')renderDueList();
   document.body.classList.add('printing-due-report');
-  window.print();
+  printPage();
 }
 window.addEventListener('afterprint',()=>document.body.classList.remove('printing-due-report'));
 function getDueFilterOptions() {
@@ -1499,6 +1551,8 @@ document.addEventListener('click',(event)=>{
   const actionButton=event.target.closest('[data-action]'); if(!actionButton)return;
   const [action,arg]=actionButton.dataset.action.split(':');
   if(action==='logout')logOut();
+  else if(action==='export-backup')exportBackup();
+  else if(action==='import-backup'){if(activeSession&&currentRole==='admin')document.querySelector('#backup-file').click();else showToast('Sign in as administrator to restore a backup.','error');}
   else if(action==='navigate')navigate(arg);
   else if(action==='clear-receipt')clearReceiptEntry();
   else if(action==='list-receipts')loadLatestReceipt();
@@ -1532,8 +1586,8 @@ document.addEventListener('click',(event)=>{
   else if(action==='release-vehicle')saveVehicleSeizure(true);
   else if(action==='hp-select')renderHpRegister(hpBalanceMode);
   else if(action==='hp-balance')renderHpRegister(actionButton.dataset.mode||'today');
-  else if(action==='print')window.print();
-  else if(action==='print-calculation'){renderCalculation();document.body.classList.add('printing-calculation-report');window.print();}
+  else if(action==='print')printPage();
+  else if(action==='print-calculation'){renderCalculation();document.body.classList.add('printing-calculation-report');printPage();}
   else if(action==='print-due')printDueReport();
   else if(action==='find-application')findApplication();
   else if(action==='update-application')updateApplicationEntry();
@@ -1571,6 +1625,7 @@ document.addEventListener('input',(event)=>{
   if(event.target.matches('#hp-detail-query'))renderHpDetails();
 });
 document.addEventListener('change',(event)=>{
+  if(event.target.matches('#backup-file')){const file=event.target.files?.[0];event.target.value='';restoreBackupFile(file);}
   if(event.target.matches('#voucher-mode'))updatePaymentQr();
   if(event.target.matches('[data-photo-label]'))readApplicationPhoto(event.target);
   if(event.target.matches('input[name="partyType"]'))updateApplicationCode();

@@ -2,7 +2,39 @@
 
 A small browser based auto finance management prototype inspired by the uploaded desktop application screenshots.
 
-## Open the application
+## Windows desktop application
+
+The desktop app includes the same interface, modules, PDF exports, UPI QR display, employee access, and print actions. It runs offline.
+
+- Install `dist/PROFIT-Plus-Auto-Finance-1.0.0-Setup.exe` for a Start menu entry and desktop shortcut.
+- Or run `dist/PROFIT-Plus-Auto-Finance-1.0.0-portable.exe` without installing.
+- Windows records live in `%APPDATA%\PROFIT Plus Auto Finance`, separate from the executable. Updates and uninstalling preserve this folder.
+- The executables are currently unsigned.
+
+### Transfer existing browser records
+
+1. In the existing browser site, sign in as administrator and open the profile menu at the top right.
+2. Choose **Export data backup** and save the JSON file. This includes customers, transactions, employees, vouchers, master records, saved photos, and record counters.
+3. Open the desktop application and sign in. Choose **File > Restore data backup** and select that JSON file.
+4. Confirm replacement of the current desktop book, then sign in again. The browser copy remains unchanged.
+
+Browser and desktop storage do not synchronize automatically. Keep backups when moving between computers. Before a desktop restore, the current book is copied to the `backups` folder under the application data folder; browser restores keep a recovery copy in `localStorage` under `profitplus-before-restore-v1`.
+
+### Build or run from source
+
+Use Node.js 22.12 or later on Windows:
+
+```powershell
+npm ci
+npm start
+npm test
+npm run test:desktop
+npm run dist:win
+```
+
+`npm run pack:win` builds the unpacked application for testing. Build output and dependencies are excluded from Git. Downloading development/build dependencies requires internet; using the built app does not.
+
+## Open in a browser
 
 Open `index.html` in a modern browser. No install step or server is required.
 
