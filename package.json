@@ -29,6 +29,7 @@
       "desktop/*.cjs",
       "desktop/resources/icon.ico",
       "index.html",
+      "firebase-sync.js",
       "app.js",
       "styles.css",
       "overrides.css",
@@ -58,5 +59,8 @@
       "artifactName": "PROFIT-Plus-Auto-Finance-${version}-portable.exe",
       "useZip": true
     }
+  },
+  "dependencies": {
+    "firebase": "^13.5.1"
   }
 }

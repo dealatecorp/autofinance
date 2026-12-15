@@ -76,6 +76,9 @@ function persist(nextStore = store) {
   }
   store = nextStore;
   updateCounts();
+  if (typeof window !== 'undefined' && window.profitPlusFirebase) {
+    window.profitPlusFirebase.syncStore(store);
+  }
   return true;
 }
 function updateCounts() {
@@ -1678,3 +1681,27 @@ pageFit.observe(document.querySelector('#page-content'));
 const pageContentChanges = new MutationObserver(fitPageContent);
 pageContentChanges.observe(document.querySelector('#page-content'), {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden']});
 restoreAuthenticatedSession();updateClock();setInterval(updateClock,30000);
+if (typeof window !== 'undefined' && window.profitPlusFirebase) {
+  window.profitPlusFirebase.init(
+    () => store,
+    (remoteStore) => {
+      store = {
+        ...structuredClone(seed),
+        ...remoteStore,
+        vouchers: Array.isArray(remoteStore.vouchers) ? remoteStore.vouchers : [],
+        branches: Array.isArray(remoteStore.branches) ? remoteStore.branches : structuredClone(seed.branches),
+        lines: Array.isArray(remoteStore.lines) ? remoteStore.lines : structuredClone(seed.lines),
+        books: Array.isArray(remoteStore.books) ? remoteStore.books : structuredClone(seed.books),
+        godowns: Array.isArray(remoteStore.godowns) ? remoteStore.godowns : structuredClone(seed.godowns),
+        employees: Array.isArray(remoteStore.employees) ? remoteStore.employees : [],
+        vehicleEvents: Array.isArray(remoteStore.vehicleEvents) ? remoteStore.vehicleEvents : [],
+        nextCode: Number(remoteStore.nextCode) || seed.nextCode,
+        nextReceipt: Number(remoteStore.nextReceipt) || seed.nextReceipt,
+        nextVoucher: Number(remoteStore.nextVoucher) || 1,
+      };
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); } catch {}
+      updateCounts();
+      if (activeSession) render();
+    }
+  );
+}

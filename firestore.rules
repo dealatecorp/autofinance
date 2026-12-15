@@ -1,0 +1,343 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — PROFIT Plus Auto Finance
+// ===============================================================
+//
+// Database: (default) — Cloud Firestore Standard edition
+// Authentication: Firebase Auth (including Anonymous Auth)
+//
+// Collection: customers
+// Document ID: {customerId}
+// Fields:
+//   - code: string (required, 1..40 chars) - HP/party code
+//   - name: string (required, 1..120 chars) - Customer full name
+//   - status: string (required, 1..40 chars) - Account status (Active, Closed, Seized, etc.)
+//   - principal: number (required, >= 0) - Financed principal amount
+//   - paid: number (required, >= 0) - Total amount paid
+//   - Optional dynamic fields: phone, village, area, mandal, district, state,
+//     pinCode, branch, godown, zone, guarantor, vehicle, vehicleType, regNo,
+//     downPayment, initialPayment, dpDue, interestRate, months, emi, totalPayable,
+//     nextDue, firstDueDate, created, address, narration, remarks, notes, photos, etc.
+//
+// Collection: transactions
+// Document ID: {txId}
+// Fields:
+//   - id: string (required, immutable, 1..60 chars) - Receipt/transaction ID
+//   - code: string (required, 1..40 chars) - Linked customer HP code
+//   - date: string (required, 8..32 chars) - Transaction date (YYYY-MM-DD)
+//   - amount: number (required, >= 0) - Transaction amount
+//   - type: string (required, 1..40 chars) - Transaction type (e.g. Collection)
+//   - Optional fields: mode, bank, reference, narration, created
+//
+// Collection: vouchers
+// Document ID: {voucherId}
+// Fields:
+//   - id: string (required, immutable, 1..80 chars) - Voucher ID
+//   - kind: string (required, in ['voucher', 'journal', 'payment', 'contra'])
+//   - date: string (required, 8..32 chars) - Entry date (YYYY-MM-DD)
+//   - amount: number (required, > 0) - Voucher amount
+//   - Optional dynamic fields: number, mode, mainCode, contraCode, fromCode,
+//     toCode, narration, reference, created, updated, etc.
+//
+// Collection: branches
+// Document ID: {branchId}
+// Fields:
+//   - id: string (required, immutable, 1..60 chars)
+//   - name: string (required, 1..100 chars)
+//   - Optional fields: code, address, phone, manager, active
+//
+// Collection: lines
+// Document ID: {lineId}
+// Fields:
+//   - id: string (required, immutable, 1..60 chars)
+//   - name: string (required, 1..100 chars)
+//   - Optional fields: type, code, parent
+//
+// Collection: books
+// Document ID: {bookId}
+// Fields:
+//   - id: string (required, immutable, 1..60 chars)
+//   - bookNo: string (required, 1..40 chars)
+//   - Optional fields: branch, zone
+//
+// Collection: employees
+// Document ID: {employeeId}
+// Fields:
+//   - id: string (required, immutable, 1..60 chars)
+//   - username: string (required, 1..60 chars)
+//   - Optional fields: code, name, password, phone, email, designation, branch, status
+//
+// Collection: vehicleEvents
+// Document ID: {eventId}
+// Fields:
+//   - id: string (required, immutable, 1..60 chars)
+//   - code: string (required, 1..40 chars) - Linked customer HP code
+//   - type: string (required, in ['Seized', 'Released'])
+//   - date: string (required, 8..32 chars)
+//   - Optional fields: remarks
+//
+// Collection: appMeta
+// Document ID: {docId} (e.g. 'settings')
+// Fields:
+//   - nextCode: number (optional, >= 1)
+//   - nextReceipt: number (optional, >= 1)
+//   - nextVoucher: number (optional, >= 1)
+//   - godowns: list (optional, <= 100 items)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() >= minLen &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNumber(field, minVal, maxVal) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is number &&
+         request.resource.data[field] >= minVal &&
+         request.resource.data[field] <= maxVal);
+    }
+
+    function isValidList(list, maxSize) {
+      return list is list && list.size() <= maxSize;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in both create and update)
+    // ===============================================================
+
+    function isValidCustomer(data) {
+      return hasRequiredFields(['code', 'name', 'status', 'principal', 'paid']) &&
+        data.keys().size() <= 120 &&
+        validStringLength('code', 1, 40) &&
+        validStringLength('name', 1, 120) &&
+        validStringLength('status', 1, 40) &&
+        data.principal is number && data.principal >= 0 && data.principal <= 1000000000 &&
+        data.paid is number && data.paid >= 0 && data.paid <= 1000000000 &&
+        isValidOptionalString('phone', 0, 30) &&
+        isValidOptionalString('village', 0, 100) &&
+        isValidOptionalString('area', 0, 100) &&
+        isValidOptionalString('mandal', 0, 100) &&
+        isValidOptionalString('district', 0, 100) &&
+        isValidOptionalString('state', 0, 100) &&
+        isValidOptionalString('pinCode', 0, 20) &&
+        isValidOptionalString('branch', 0, 100) &&
+        isValidOptionalString('godown', 0, 100) &&
+        isValidOptionalString('zone', 0, 100) &&
+        isValidOptionalString('narration', 0, 500) &&
+        isValidOptionalString('remarks', 0, 500) &&
+        isValidOptionalString('notes', 0, 1000) &&
+        isValidOptionalNumber('dpDue', 0, 1000000000) &&
+        isValidOptionalNumber('downPayment', 0, 1000000000) &&
+        isValidOptionalNumber('initialPayment', 0, 1000000000) &&
+        isValidOptionalNumber('emi', 0, 1000000000) &&
+        isValidOptionalNumber('totalPayable', 0, 1000000000);
+    }
+
+    function isValidTransaction(data) {
+      return hasRequiredFields(['id', 'code', 'date', 'amount', 'type']) &&
+        data.keys().size() <= 40 &&
+        validStringLength('id', 1, 60) &&
+        validStringLength('code', 1, 40) &&
+        validStringLength('date', 8, 32) &&
+        data.amount is number && data.amount >= 0 && data.amount <= 1000000000 &&
+        validStringLength('type', 1, 40) &&
+        isValidOptionalString('mode', 0, 40) &&
+        isValidOptionalString('bank', 0, 100) &&
+        isValidOptionalString('reference', 0, 120) &&
+        isValidOptionalString('narration', 0, 500);
+    }
+
+    function isValidVoucher(data) {
+      return hasRequiredFields(['id', 'kind', 'date', 'amount']) &&
+        data.keys().size() <= 40 &&
+        validStringLength('id', 1, 80) &&
+        data.kind is string && data.kind in ['voucher', 'journal', 'payment', 'contra'] &&
+        validStringLength('date', 8, 32) &&
+        data.amount is number && data.amount > 0 && data.amount <= 1000000000 &&
+        isValidOptionalString('number', 0, 60) &&
+        isValidOptionalString('mode', 0, 40) &&
+        isValidOptionalString('reference', 0, 120) &&
+        isValidOptionalString('narration', 0, 500);
+    }
+
+    function isValidBranch(data) {
+      return hasRequiredFields(['id', 'name']) &&
+        data.keys().size() <= 20 &&
+        validStringLength('id', 1, 60) &&
+        validStringLength('name', 1, 100) &&
+        isValidOptionalString('code', 0, 30) &&
+        isValidOptionalString('address', 0, 300) &&
+        isValidOptionalString('phone', 0, 30) &&
+        isValidOptionalString('manager', 0, 100) &&
+        isValidOptionalString('active', 0, 20);
+    }
+
+    function isValidLine(data) {
+      return hasRequiredFields(['id', 'name']) &&
+        data.keys().size() <= 20 &&
+        validStringLength('id', 1, 60) &&
+        validStringLength('name', 1, 100) &&
+        isValidOptionalString('type', 0, 50) &&
+        isValidOptionalString('code', 0, 30) &&
+        isValidOptionalString('parent', 0, 60);
+    }
+
+    function isValidBook(data) {
+      return hasRequiredFields(['id', 'bookNo']) &&
+        data.keys().size() <= 20 &&
+        validStringLength('id', 1, 60) &&
+        validStringLength('bookNo', 1, 40) &&
+        isValidOptionalString('branch', 0, 100) &&
+        isValidOptionalString('zone', 0, 100);
+    }
+
+    function isValidEmployee(data) {
+      return hasRequiredFields(['id', 'username']) &&
+        data.keys().size() <= 25 &&
+        validStringLength('id', 1, 60) &&
+        validStringLength('username', 1, 60) &&
+        isValidOptionalString('code', 0, 40) &&
+        isValidOptionalString('name', 0, 120) &&
+        isValidOptionalString('phone', 0, 30) &&
+        isValidOptionalString('email', 0, 120) &&
+        isValidOptionalString('designation', 0, 80) &&
+        isValidOptionalString('branch', 0, 100) &&
+        isValidOptionalString('status', 0, 30);
+    }
+
+    function isValidVehicleEvent(data) {
+      return hasRequiredFields(['id', 'code', 'type', 'date']) &&
+        data.keys().size() <= 20 &&
+        validStringLength('id', 1, 60) &&
+        validStringLength('code', 1, 40) &&
+        data.type is string && data.type in ['Seized', 'Released'] &&
+        validStringLength('date', 8, 32) &&
+        isValidOptionalString('remarks', 0, 500);
+    }
+
+    function isValidAppMeta(data, docId) {
+      return data.keys().size() <= 30 &&
+        (docId != 'settings' || (
+          isValidOptionalNumber('nextCode', 1, 1000000000) &&
+          isValidOptionalNumber('nextReceipt', 1, 1000000000) &&
+          isValidOptionalNumber('nextVoucher', 1, 1000000000) &&
+          (!('godowns' in data) || isValidList(data.godowns, 100))
+        ));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /customers/{customerId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidCustomer(request.resource.data);
+      allow update: if isAuthenticated() && isValidCustomer(request.resource.data);
+      allow delete: if isAuthenticated();
+    }
+
+    match /transactions/{txId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidTransaction(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidTransaction(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAuthenticated();
+    }
+
+    match /vouchers/{voucherId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidVoucher(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidVoucher(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAuthenticated();
+    }
+
+    match /branches/{branchId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidBranch(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidBranch(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAuthenticated();
+    }
+
+    match /lines/{lineId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidLine(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidLine(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAuthenticated();
+    }
+
+    match /books/{bookId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidBook(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidBook(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAuthenticated();
+    }
+
+    match /employees/{employeeId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidEmployee(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidEmployee(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAuthenticated();
+    }
+
+    match /vehicleEvents/{eventId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidVehicleEvent(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidVehicleEvent(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAuthenticated();
+    }
+
+    match /appMeta/{docId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidAppMeta(request.resource.data, docId);
+      allow update: if isAuthenticated() && isValidAppMeta(request.resource.data, docId);
+      allow delete: if isAuthenticated();
+    }
+
+    // Default deny all other unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

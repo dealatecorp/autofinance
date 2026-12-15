@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#e8edf3" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: https://firestore.googleapis.com https://*.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com wss://*.firebaseio.com; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <title>PROFIT+ Auto Finance</title>
     <link rel="icon" type="image/jpeg" href="logo.jpeg" />
     <link rel="stylesheet" href="styles.css" />
@@ -96,7 +96,7 @@
             </nav>
           </div>
           <div id="popup-page-frame"><div id="page-content"></div></div>
-          <footer class="footer-line"><span>© 2026 Padma Bhushan Auto Finance</span><span><i class="online-dot"></i> All changes saved locally</span></footer>
+          <footer class="footer-line"><span>© 2026 Padma Bhushan Auto Finance</span><span id="cloud-sync-status"><i class="online-dot"></i> All changes saved locally</span></footer>
         </main>
       </div>
     </div>
@@ -104,6 +104,10 @@
     <input id="backup-file" type="file" accept=".json,application/json" hidden />
     <script src="vendor/pdfmake.min.js"></script>
     <script src="vendor/vfs_fonts.js"></script>
+    <script src="vendor/firebase/firebase-app-compat.js"></script>
+    <script src="vendor/firebase/firebase-auth-compat.js"></script>
+    <script src="vendor/firebase/firebase-firestore-compat.js"></script>
+    <script src="firebase-sync.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
